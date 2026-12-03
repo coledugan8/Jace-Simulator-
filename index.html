@@ -389,7 +389,7 @@ $('go').onclick=start;$('again').onclick=start;
 let AC=null,rattle=null,muted=false;
 function initAudio(){if(AC){AC.resume&&AC.resume();return}try{AC=new(window.AudioContext||window.webkitAudioContext)();const buf=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate),d=buf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;AC.noise=buf;
   const src=AC.createBufferSource();src.buffer=buf;src.loop=true;const bp=AC.createBiquadFilter();bp.type='bandpass';bp.frequency.value=2300;bp.Q.value=.8;const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=260;
-  const g1=AC.createGain(),g2=AC.createGain();g1.gain.value=g2.gain.value=0;src.connect(bp).connect(g1).connect(AC.destination);src.connect(lp).connect(g2).connect(AC.destination);src.start();rattle={g1,g2}}catch(e){AC=null}}
+  const g1=AC.createGain(),g2=AC.createGain();g1.gain.value=g2.gain.value=0;src.connect(bp).connect(g1).connect(AC.destination);src.connect(lp).connect(g2).connect(AC.destination);src.start();rattle={g1,g2};loadClips()}catch(e){AC=null}}
 function burst(freq,dur,vol,type='lowpass'){if(!AC||muted)return;const s=AC.createBufferSource();s.buffer=AC.noise;const f=AC.createBiquadFilter();f.type=type;f.frequency.value=freq;const g=AC.createGain(),n=AC.currentTime;g.gain.setValueAtTime(vol,n);g.gain.exponentialRampToValueAtTime(.001,n+dur);s.connect(f).connect(g).connect(AC.destination);s.start(n,Math.random());s.stop(n+dur+.05)}
 function tone(f,dur,vol,type='triangle'){if(!AC||muted)return;const o=AC.createOscillator(),g=AC.createGain(),n=AC.currentTime;o.type=type;o.frequency.value=f;g.gain.setValueAtTime(vol,n);g.gain.exponentialRampToValueAtTime(.001,n+dur);o.connect(g).connect(AC.destination);o.start(n);o.stop(n+dur+.05)}
 const clank=(v=1)=>{burst(3200,.12,.35*v,'bandpass');burst(450,.22,.6*v)};
@@ -407,8 +407,15 @@ function loadVoices(){try{VOICES=speechSynthesis.getVoices().filter(v=>/^en/i.te
   const si=Math.max(0,VOICES.findIndex(v=>v.name===saved));sel.value=si;voice=VOICES[si]}
 if(window.speechSynthesis){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}else $('vc').innerHTML='<option>Not supported here</option>';
 $('vc').onchange=e=>{voice=VOICES[+e.target.value]||null;try{localStorage.setItem('jerryVoice',voice?voice.name:'')}catch(_){}};
-$('vt').onclick=()=>{const m=muted;muted=false;say("Hey bud. Got a minute? I need every cart in that corral before close.");muted=m};
-function say(m){bubbleMsg=m;sayT=3;if(muted||!window.speechSynthesis)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(m);if(voice){u.voice=voice;u.lang=voice.lang}u.rate=.97;u.pitch=1;u.volume=1;speechSynthesis.speak(u)}catch(e){}}
+$('vt').onclick=()=>{initAudio();const m=muted;muted=false;say("Hey bud. Got a minute? I need every cart in that corral before close.");muted=m};
+// Recorded voice clips: voice/jerry-01.mp3 ... play instead of text-to-speech when present.
+const LINES=["Jace. Lot's a mess. I want every cart in before close. Move!", "Pick it up, Jace.", "Jace! Let's go!", "I'm not paying you to stroll, bud.", "Corporate walk is Thursday. This lot better be spotless.", "You see that one by the light pole?", "Customers are waiting on carts up front!", "Straight lines. Straight.", "Let's go, let's go, let's go.", "You on break? Didn't think so.", "I can see you, you know.", "Faster. Faster.", "Why are we standing still?", "Hello? Carts don't push themselves.", "You taking a nap out here?", "Did I say you could stop?", "Hands empty? Grab a cart.", "Go get that one. Yes, that one.", "Ten at a time minimum, let's go.", "Good. Now get 'em in a corral.", "Don't you dare hit a car with that line.", "Careful with that swing.", "Now park it. Corral. Go.", "ARE YOU KIDDING ME?! That's a customer's car!", "WATCH IT! You almost ran me over!", "Now THAT'S what I'm talking about.", "Two carts? Really?", "That's it? Go get more.", "That's it, Jace. My office. Now. You're getting written up.", "Honestly? Employee of the month material. Lot looks brand new.", "Solid shift. Lot looks good, corrals are stacked.", "Not bad. Still a few strays out there though.", "We're gonna need to talk about tomorrow.", "Hey bud. Got a minute? I need every cart in that corral before close."];
+const CLIP=new Map();let clipSrc=null;
+function loadClips(){if(!AC||loadClips.done)return;loadClips.done=1;LINES.forEach((txt,i)=>{const url='voice/jerry-'+String(i+1).padStart(2,'0')+'.mp3';
+  fetch(url).then(r=>r.ok?r.arrayBuffer():null).then(b=>{if(b)AC.decodeAudioData(b,buf=>CLIP.set(txt,buf),()=>{})}).catch(()=>{})})}
+function playClip(m){const buf=CLIP.get(m);if(!buf||!AC)return false;try{if(clipSrc)clipSrc.stop()}catch(e){}try{speechSynthesis.cancel()}catch(e){}
+  const src=AC.createBufferSource(),g=AC.createGain();g.gain.value=1.1;src.buffer=buf;src.connect(g).connect(AC.destination);src.start();clipSrc=src;return true}
+function say(m){bubbleMsg=m;sayT=Math.max(3,(CLIP.get(m)||{duration:0}).duration+.6);if(muted)return;if(playClip(m))return;if(!window.speechSynthesis)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(m);if(voice){u.voice=voice;u.lang=voice.lang}u.rate=.97;u.pitch=1;u.volume=1;speechSynthesis.speak(u)}catch(e){}}
 $('sndBtn').onclick=()=>{muted=!muted;$('sndBtn').textContent='Sound: '+(muted?'off':'on');if(muted)try{speechSynthesis.cancel()}catch(e){}};
 const NAG={gen:["Pick it up, Jace.","Jace! Let's go!","I'm not paying you to stroll, bud.","Corporate walk is Thursday. This lot better be spotless.","You see that one by the light pole?","Customers are waiting on carts up front!","Straight lines. Straight.","Let's go, let's go, let's go.","You on break? Didn't think so.","I can see you, you know.","Faster. Faster."],
   idle:["Why are we standing still?","Hello? Carts don't push themselves.","You taking a nap out here?","Did I say you could stop?"],
@@ -495,9 +502,9 @@ function update(dt){
   if(t>=SHIFT)endShift();
 }
 function endShift(why){state='over';if(rattle&&AC){rattle.g1.gain.value=0;rattle.g2.gain.value=0}const s=Math.max(0,score);if(s>best){best=s;try{localStorage.setItem('cartDutyBest',best)}catch(e){}}
-  let r=returned>=60?'Honestly? Employee of the month material. Lot looks brand new.':returned>=35?'Solid shift. Lot looks good, corrals are stacked.':returned>=15?'Not bad. Still a few strays out there though.':'We\'re gonna need to talk about tomorrow.';
+  let r=returned>=60?'Honestly? Employee of the month material. Lot looks brand new.':returned>=35?'Solid shift. Lot looks good, corrals are stacked.':returned>=15?'Not bad. Still a few strays out there though.':'We\'re gonna need to talk about tomorrow.';const r0=r;
   if(dings>=3)r+=' Also, go apologize to the guy with the dented door.';
-  if(why==='writeup'){r='That\'s it, Jace. My office. Now. You\'re getting written up.';$('oTitle').textContent='Written up'}else $('oTitle').textContent='Shift\'s over';say(r);
+  if(why==='writeup'){r='That\'s it, Jace. My office. Now. You\'re getting written up.';$('oTitle').textContent='Written up'}else $('oTitle').textContent='Shift\'s over';say(why==='writeup'?r:r0);
   $('review').textContent=r;$('oRet').textContent=returned;$('oDing').textContent=dings;$('oScore').textContent=s;$('oBest').textContent=best;
   $('hud').hidden=true;$('side').hidden=true;$('hint').hidden=true;$('bubble').hidden=true;joy.style.display='none';J.id=null;J.x=J.y=0;$('over').hidden=false}
 
